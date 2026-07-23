@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { requireUser, requireTaskAccess } from "@/lib/auth/guard";
+import { forWorkspace } from "@/lib/tenant";
 
 const VALID_STATUSES = ["todo", "doing", "done"];
 
 /**
  * PATCH /api/tasks/[id] — update a task.
  *
- * Fixed (was AuthN + IDOR):
  *  - AuthN: 401 when unauthenticated.
- *  - IDOR / multitenancy: resolves task -> board -> workspace and requires the
- *    caller to be a member (404 otherwise). Knowing/guessing a task id is no
- *    longer enough to edit it across workspace boundaries.
+ *  - IDOR / multitenancy: the task's workspace is read from its discriminator
+ *    column and membership is verified; the update then runs through the
+ *    tenant-scoped client, which merges `workspaceId` into the where clause —
+ *    a cross-tenant id matches no row.
  */
 export async function PATCH(
   request: Request,
@@ -40,7 +40,8 @@ export async function PATCH(
     data.assigneeId = body.assigneeId;
   }
 
-  const task = await prisma.task.update({
+  const db = forWorkspace(access.value.workspaceId);
+  const task = await db.task.update({
     where: { id: taskId },
     data,
     include: { assignee: true },
@@ -52,10 +53,9 @@ export async function PATCH(
 /**
  * DELETE /api/tasks/[id] — delete a task.
  *
- * Fixed (was AuthN + IDOR):
  *  - AuthN: 401 when unauthenticated.
- *  - IDOR / multitenancy: membership on the task's workspace is verified before
- *    the delete.
+ *  - IDOR / multitenancy: membership on the task's workspace is verified and
+ *    the delete runs tenant-scoped.
  */
 export async function DELETE(
   _request: Request,
@@ -69,7 +69,8 @@ export async function DELETE(
   const access = await requireTaskAccess(auth.value, taskId);
   if (!access.ok) return access.response;
 
-  await prisma.task.delete({ where: { id: taskId } });
+  const db = forWorkspace(access.value.workspaceId);
+  await db.task.delete({ where: { id: taskId } });
 
   return NextResponse.json({ ok: true });
 }

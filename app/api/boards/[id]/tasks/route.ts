@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { requireUser, requireBoardAccess } from "@/lib/auth/guard";
+import { forWorkspace } from "@/lib/tenant";
 
 /**
  * GET /api/boards/[id]/tasks — tasks on a board.
  *
- * Fixed:
  *  - AuthN: 401 when unauthenticated.
- *  - Multitenancy: resolves board -> workspace and requires membership (404
- *    otherwise) before returning any tasks.
+ *  - Multitenancy: membership on the board's workspace is required (404
+ *    otherwise), and the query runs through the tenant-scoped client so it
+ *    can only ever return this workspace's tasks.
  */
 export async function GET(
   _request: Request,
@@ -22,7 +22,8 @@ export async function GET(
   const access = await requireBoardAccess(auth.value, boardId);
   if (!access.ok) return access.response;
 
-  const tasks = await prisma.task.findMany({
+  const db = forWorkspace(access.value.workspaceId);
+  const tasks = await db.task.findMany({
     where: { boardId },
     include: { assignee: true },
     orderBy: { createdAt: "asc" },
@@ -34,10 +35,9 @@ export async function GET(
 /**
  * POST /api/boards/[id]/tasks — create a task on a board.
  *
- * Fixed:
  *  - AuthN: 401 when unauthenticated.
- *  - Multitenancy: membership on the board's workspace is required before the
- *    write.
+ *  - Multitenancy: membership required; the tenant-scoped client stamps the
+ *    correct `workspaceId` onto the new row automatically.
  */
 export async function POST(
   request: Request,
@@ -58,12 +58,11 @@ export async function POST(
     return NextResponse.json({ error: "Title is required" }, { status: 400 });
   }
 
-  const task = await prisma.task.create({
-    data: {
-      title,
-      boardId,
-      status: "todo",
-    },
+  const db = forWorkspace(access.value.workspaceId);
+  const task = await db.task.create({
+    // workspaceId is passed for type-safety; the tenant-scoped client also
+    // re-stamps it, so it can never be set to another tenant's id.
+    data: { title, boardId, status: "todo", workspaceId: access.value.workspaceId },
     include: { assignee: true },
   });
 

@@ -106,9 +106,12 @@ export async function requireBoardAccess(
 }
 
 /**
- * Resolves task -> board -> workspace, then enforces membership. This is the
- * fix for the IDOR on /api/tasks/[id]: knowing a task id is no longer enough
- * to touch it — you must belong to its workspace. Missing task -> 404.
+ * Resolves a task to its workspace, then enforces membership. This is the fix
+ * for the IDOR on /api/tasks/[id]: knowing a task id is no longer enough to
+ * touch it — you must belong to its workspace. Missing task -> 404.
+ *
+ * Since Part 2 added the `workspaceId` tenant discriminator directly on Task,
+ * this reads a single indexed column instead of joining through the board.
  */
 export async function requireTaskAccess(
   user: SessionUser,
@@ -116,14 +119,14 @@ export async function requireTaskAccess(
 ): Promise<Guard<{ workspaceId: string; role: string }>> {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
-    select: { board: { select: { workspaceId: true } } },
+    select: { workspaceId: true },
   });
   if (!task) return { ok: false, response: notFound() };
 
-  const membership = await requireMembership(user, task.board.workspaceId);
+  const membership = await requireMembership(user, task.workspaceId);
   if (!membership.ok) return membership;
   return {
     ok: true,
-    value: { workspaceId: task.board.workspaceId, role: membership.value.role },
+    value: { workspaceId: task.workspaceId, role: membership.value.role },
   };
 }

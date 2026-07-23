@@ -32,6 +32,7 @@ lib/auth/
   password.ts                 # bcrypt hash/verify
   session.ts                  # cookie <-> user, tokenVersion revocation check
   guard.ts                    # requireUser / requireAdmin / requireMembership / ...
+lib/tenant.ts                 # forWorkspace(id): tenant-scoped Prisma client
 lib/current-user.ts           # getCurrentUser() → real session (was a hardcoded stub)
 app/login/                    # login screen
 app/admin/users/              # admin console (page + UsersAdmin client component)
@@ -43,6 +44,22 @@ app/api/**                    # all board/task/workspace routes, now guarded
 **Token revocation:** each JWT embeds a `tokenVersion`. Changing a password or a
 user's global role bumps `User.tokenVersion`, so previously issued tokens stop
 validating on their next request — an instant "log out everywhere".
+
+### Multitenancy: tenant discriminator + auto-scoping
+
+The **workspace is the tenant**. Beyond the per-request membership guards, tenant
+isolation is enforced structurally in the database:
+
+- **Discriminator column** — `Task` carries a denormalized `workspaceId` (it
+  always equals `board.workspaceId`), indexed. Every tenant-scoped row therefore
+  knows its tenant with no join. The migration that adds it backfills existing
+  rows from their board.
+- **Auto-scoping client** — `forWorkspace(id)` (in `lib/tenant.ts`) is a Prisma
+  Client extension that merges `where.workspaceId = id` into every read/update/
+  delete on `task`/`board` (unique-by-id ops included, via Prisma's
+  `extendedWhereUnique`) and stamps `data.workspaceId = id` on creates. A route
+  that forgets to filter *still* can't leak or mutate another tenant's rows — a
+  cross-tenant id simply matches no row. Defense in depth on top of the guards.
 
 ## Running it
 

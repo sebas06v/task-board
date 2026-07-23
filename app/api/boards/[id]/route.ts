@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { requireUser, requireBoardAccess } from "@/lib/auth/guard";
+import { forWorkspace } from "@/lib/tenant";
 
 /**
  * DELETE /api/boards/[id] — delete a board. Owner-only.
  *
- * Fixed (was AuthN + multitenancy + AuthZ):
  *  - AuthN: 401 when unauthenticated.
- *  - Multitenancy: 404 unless the caller belongs to the board's workspace.
+ *  - Multitenancy: 404 unless the caller belongs to the board's workspace; the
+ *    delete runs through the tenant-scoped client (workspaceId merged into the
+ *    where clause).
  *  - AuthZ: 403 unless the caller's role on that workspace is "owner"
  *    (platform admins are treated as owners).
  */
@@ -27,7 +28,8 @@ export async function DELETE(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  await prisma.board.delete({ where: { id: boardId } });
+  const db = forWorkspace(access.value.workspaceId);
+  await db.board.delete({ where: { id: boardId } });
 
   return NextResponse.json({ ok: true });
 }

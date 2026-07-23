@@ -69,80 +69,96 @@ async function main() {
     data: { name: "Customer Support", workspaceId: globex.id },
   });
 
+  // Each task carries its tenant discriminator (workspaceId) directly. It must
+  // always match the board's workspace — the acme* boards live in Acme, the
+  // globex* boards live in Globex.
   await prisma.task.createMany({
     data: [
       {
         title: "Draft landing page copy",
         status: "done",
         boardId: acmeBoardLaunch.id,
+        workspaceId: acme.id,
         assigneeId: ana.id,
       },
       {
         title: "Revisar traducciones del sitio",
         status: "doing",
         boardId: acmeBoardLaunch.id,
+        workspaceId: acme.id,
         assigneeId: beto.id,
       },
       {
         title: "Set up analytics tracking",
         status: "todo",
         boardId: acmeBoardLaunch.id,
+        workspaceId: acme.id,
       },
       {
         title: "Coordinate press release",
         status: "todo",
         boardId: acmeBoardLaunch.id,
+        workspaceId: acme.id,
         assigneeId: ana.id,
       },
       {
         title: "Renew office lease",
         status: "doing",
         boardId: acmeBoardOps.id,
+        workspaceId: acme.id,
         assigneeId: beto.id,
       },
       {
         title: "Actualizar politica de gastos",
         status: "todo",
         boardId: acmeBoardOps.id,
+        workspaceId: acme.id,
       },
       {
         title: "Onboard new vendor",
         status: "done",
         boardId: acmeBoardOps.id,
+        workspaceId: acme.id,
         assigneeId: ana.id,
       },
       {
         title: "Define Q3 OKRs",
         status: "doing",
         boardId: globexBoardRoadmap.id,
+        workspaceId: globex.id,
         assigneeId: carla.id,
       },
       {
         title: "Scope mobile app v2",
         status: "todo",
         boardId: globexBoardRoadmap.id,
+        workspaceId: globex.id,
       },
       {
         title: "Presentar roadmap al equipo",
         status: "todo",
         boardId: globexBoardRoadmap.id,
+        workspaceId: globex.id,
         assigneeId: carla.id,
       },
       {
         title: "Investigate refund complaints",
         status: "doing",
         boardId: globexBoardSupport.id,
+        workspaceId: globex.id,
         assigneeId: carla.id,
       },
       {
         title: "Update help center articles",
         status: "done",
         boardId: globexBoardSupport.id,
+        workspaceId: globex.id,
       },
       {
         title: "Responder tickets pendientes",
         status: "todo",
         boardId: globexBoardSupport.id,
+        workspaceId: globex.id,
         assigneeId: carla.id,
       },
     ],
