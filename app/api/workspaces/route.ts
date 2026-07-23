@@ -1,18 +1,25 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/current-user";
+import { requireUser } from "@/lib/auth/guard";
 
-// VULN(authn): route trusts getCurrentUser() unconditionally and never returns 401.
-// Students: reject unauthenticated requests with 401 before doing any work.
+/**
+ * GET /api/workspaces — the workspaces the caller can see.
+ *
+ * Fixed:
+ *  - AuthN: rejects unauthenticated requests with 401 (via requireUser()).
+ *  - Multitenancy: returns only workspaces the caller has a Membership for.
+ *    Platform admins get all of them.
+ */
 export async function GET() {
-  const user = await getCurrentUser();
+  const auth = await requireUser();
+  if (!auth.ok) return auth.response;
+  const user = auth.value;
 
-  // VULN(multitenancy): no workspace-membership check — any caller can read
-  // any workspace's data. Students: verify getCurrentUser() is a member of
-  // this workspace before querying, and return 404/403 otherwise. Here that
-  // means filtering to only workspaces the user has a Membership row for,
-  // e.g. `prisma.workspace.findMany({ where: { memberships: { some: { userId: user.id } } } })`.
   const workspaces = await prisma.workspace.findMany({
+    where:
+      user.systemRole === "ADMIN"
+        ? undefined
+        : { memberships: { some: { userId: user.id } } },
     orderBy: { name: "asc" },
   });
 

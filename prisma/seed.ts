@@ -1,6 +1,12 @@
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
+
+// Shared demo password for every seeded account (min length 8). Change it in
+// production seeds — these are for local development only.
+const DEMO_PASSWORD = "password123";
+const ADMIN_PASSWORD = "admin1234";
 
 async function main() {
   // Clear existing data (SQLite dev database, safe to wipe on reseed).
@@ -10,14 +16,28 @@ async function main() {
   await prisma.workspace.deleteMany();
   await prisma.user.deleteMany();
 
+  const demoHash = await bcrypt.hash(DEMO_PASSWORD, 12);
+  const adminHash = await bcrypt.hash(ADMIN_PASSWORD, 12);
+
+  // Platform admin — can access the /admin users console and, as superuser,
+  // any workspace. Not a member of any workspace by design.
+  const admin = await prisma.user.create({
+    data: {
+      email: "admin@taskboard.test",
+      name: "Admin",
+      passwordHash: adminHash,
+      systemRole: "ADMIN",
+    },
+  });
+
   const ana = await prisma.user.create({
-    data: { email: "ana@acme.test", name: "Ana" },
+    data: { email: "ana@acme.test", name: "Ana", passwordHash: demoHash },
   });
   const beto = await prisma.user.create({
-    data: { email: "beto@acme.test", name: "Beto" },
+    data: { email: "beto@acme.test", name: "Beto", passwordHash: demoHash },
   });
   const carla = await prisma.user.create({
-    data: { email: "carla@globex.test", name: "Carla" },
+    data: { email: "carla@globex.test", name: "Carla", passwordHash: demoHash },
   });
 
   const acme = await prisma.workspace.create({ data: { name: "Acme" } });
@@ -129,22 +149,21 @@ async function main() {
   });
 
   console.log("\nSeed complete.\n");
-  console.log("Users:");
-  console.log(`  Ana   (${ana.email})  — owner of Acme`);
-  console.log(`  Beto  (${beto.email}) — member of Acme`);
-  console.log(`  Carla (${carla.email}) — owner of Globex`);
+  console.log("Login credentials:");
+  console.log(`  ${admin.email}  / ${ADMIN_PASSWORD}   (ADMIN — /admin console)`);
+  console.log(`  ${ana.email}      / ${DEMO_PASSWORD}  (owner of Acme)`);
+  console.log(`  ${beto.email}     / ${DEMO_PASSWORD}  (member of Acme)`);
+  console.log(`  ${carla.email}    / ${DEMO_PASSWORD}  (owner of Globex)`);
   console.log("\nWorkspaces:");
   console.log(`  Acme   -> ${acme.id}`);
   console.log(`  Globex -> ${globex.id}`);
   console.log(
-    "\nNobody belongs to both workspaces. The dev stub user is Ana (Acme-only)."
+    "\nNobody (except the admin superuser) belongs to both workspaces."
   );
   console.log(
-    `Try: curl http://localhost:3000/api/workspaces/${globex.id}/boards`
+    "Multitenancy is now enforced: signing in as Ana and requesting Globex's"
   );
-  console.log(
-    "  -> Ana can currently read Globex's boards. That's the vulnerability.\n"
-  );
+  console.log("boards returns 404, not Globex's data.\n");
 }
 
 main()

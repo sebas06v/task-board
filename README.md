@@ -1,102 +1,105 @@
-# Team Task Board — BLD15N starter (Module 05: Security & Auth)
+# Team Task Board — with JWT auth, RBAC & a user-management console
 
 A Trello-lite team task board built with **Next.js (App Router)**, **Prisma**, and
-**SQLite**. It's a fully working app — boards, drag-and-drop cards, light/dark theme,
-EN/ES UI — with one deliberate catch: **it ships with no authentication and no
-multitenancy**. Those are the two things you'll build in this module.
+**SQLite** — boards, drag-and-drop cards, light/dark theme, EN/ES UI.
 
-## What's actually missing
+This is the **secured** build of the BLD15N Module 05 starter. The starter shipped
+with no authentication and no multitenancy; this branch closes all of it and adds a
+real admin console on top:
 
-- **AuthN** — there's no login screen, no session, no password anywhere. Every
-  request is treated as the same hardcoded user (Ana), defined in
-  `lib/current-user.ts`.
-- **Multitenancy** — the database has two workspaces ("Acme" and "Globex") that
-  share nothing, but every API route queries by `workspaceId` / `boardId` directly
-  with **no check** that the current user actually belongs to that workspace. Any
-  user can read or write any workspace's data.
-- **AuthZ** — a couple of actions (deleting a board) are meant to be owner-only, but
-  there's no role check anywhere, so any member can do them.
+- **Authentication (JWT)** — email + password login, passwords hashed with bcrypt,
+  a signed JWT carried in an **httpOnly** cookie. An Edge proxy rejects
+  unauthenticated requests (401 for API, redirect to `/login` for pages).
+- **Multitenancy** — every workspace/board/task query verifies the caller has a
+  `Membership` for the relevant workspace. Cross-tenant reads/writes (including the
+  task IDOR) now return `404`.
+- **Authorization (RBAC)** — two role layers:
+  - **Global `systemRole`** (`ADMIN` | `MEMBER`) — admins reach the `/admin` user
+    console and act as a platform superuser.
+  - **Per-workspace `Membership.role`** (`owner` | `member`) — owner-only actions
+    (e.g. deleting a board) return `403` for regular members.
+- **User-management console** (`/admin/users`) — an admin can **create and delete
+  users**, set their **global role**, reset passwords, and assign **workspace
+  memberships with a role** per workspace. Includes anti-lockout guards (you can't
+  delete your own account or remove the last admin).
 
-Every place this matters is marked in the code with a `// VULN(...)` comment. See
-[`VULN_MAP.md`](./VULN_MAP.md) for the full list, and [`EXERCISE.md`](./EXERCISE.md)
-for the assignment that walks you through fixing all of it.
+## Architecture
 
-## Stack
+```
+proxy.ts                      # Edge auth gate: 401 on API, redirect on pages, /admin=ADMIN
+lib/auth/
+  jwt.ts                      # jose sign/verify (Edge-safe); cookie name + TTL
+  password.ts                 # bcrypt hash/verify
+  session.ts                  # cookie <-> user, tokenVersion revocation check
+  guard.ts                    # requireUser / requireAdmin / requireMembership / ...
+lib/current-user.ts           # getCurrentUser() → real session (was a hardcoded stub)
+app/login/                    # login screen
+app/admin/users/              # admin console (page + UsersAdmin client component)
+app/api/auth/{login,logout,me}
+app/api/admin/users, users/[id], workspaces
+app/api/**                    # all board/task/workspace routes, now guarded
+```
 
-- Next.js (App Router, TypeScript), route handlers under `app/api/**`
-- Prisma ORM + SQLite (`prisma/dev.db`, gitignored)
-- `@dnd-kit` for drag-and-drop
-- Tailwind CSS, themed through CSS variables (light/dark/system)
-- A small hand-rolled i18n dictionary (`es` default, `en` toggle in the top bar)
-
-No auth library, no NextAuth/Auth.js, no JWT — that's on purpose. Pick whatever
-approach you want for the exercise.
+**Token revocation:** each JWT embeds a `tokenVersion`. Changing a password or a
+user's global role bumps `User.tokenVersion`, so previously issued tokens stop
+validating on their next request — an instant "log out everywhere".
 
 ## Running it
 
 ```bash
 npm install
-npx prisma migrate dev   # creates prisma/dev.db and applies the schema
-npm run seed              # wipes and reseeds demo data, prints workspace IDs
-npm run dev                # http://localhost:3000
+cp .env.example .env          # then set a strong JWT_SECRET (see the file)
+npx prisma migrate dev        # creates prisma/dev.db and applies the schema
+npm run seed                  # wipes and reseeds demo data + prints credentials
+npm run dev                   # http://localhost:3000
+```
+
+Generate a strong secret for `.env`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
 The dev server needs Node 18.18+ (Next.js requirement).
 
-### Seed data
+### Seed accounts
 
-- **Users:** Ana (`ana@acme.test`), Beto (`beto@acme.test`), Carla (`carla@globex.test`)
-- **Workspaces:** Acme, Globex — **nobody belongs to both**
-- **Memberships:** Ana = owner of Acme · Beto = member of Acme · Carla = owner of Globex
-- Each workspace has 2 boards with 3–4 tasks each, mixed statuses, a couple of
-  Spanish task titles mixed in
+| Email | Password | Access |
+|---|---|---|
+| `admin@taskboard.test` | `admin1234` | **ADMIN** — `/admin/users` console + superuser |
+| `ana@acme.test` | `password123` | Owner of Acme |
+| `beto@acme.test` | `password123` | Member of Acme |
+| `carla@globex.test` | `password123` | Owner of Globex |
 
-The dev-stub user (`getCurrentUser()`) is always **Ana**, an Acme-only user. Run
-`npm run seed` again any time to reset the database and reprint fresh workspace IDs.
+Nobody except the admin belongs to more than one workspace, which is what makes the
+tenant isolation observable.
 
-## Try the vulnerability
-
-With the dev server running and the database freshly seeded, grab the Globex
-workspace ID from the seed output (or from `GET /api/workspaces`), then ask for its
-boards while logged in as Ana — an Acme-only user:
+## Verifying the security properties
 
 ```bash
-curl http://localhost:3000/api/workspaces/<globex-workspace-id>/boards
+# 1. No session → 401
+curl -i http://localhost:3000/api/workspaces          # 401
+
+# 2. Log in (stores the httpOnly cookie in a jar)
+curl -c jar.txt -X POST http://localhost:3000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ana@acme.test","password":"password123"}'
+
+# 3. Ana only sees Acme
+curl -b jar.txt http://localhost:3000/api/workspaces
+
+# 4. Ana cannot read Globex (the original leak) → 404
+curl -i -b jar.txt http://localhost:3000/api/workspaces/<globex-id>/boards
 ```
 
-Example run against this repo's seed data:
+See [`EXERCISE.md`](./EXERCISE.md) for the original assignment and
+[`VULN_MAP.md`](./VULN_MAP.md) for the list of issues that were closed.
 
-```
-$ curl http://localhost:3000/api/workspaces/cmrwl55bf000442kn7gsqug98/boards
-{"boards":[
-  {"id":"cmrwl55kq000g42kn5p5rutzr","name":"Q3 Roadmap","workspaceId":"cmrwl55bf000442kn7gsqug98", ...},
-  {"id":"cmrwl55m5000i42kn80bdko5x","name":"Customer Support","workspaceId":"cmrwl55bf000442kn7gsqug98", ...}
-]}
-```
+## Stack
 
-Ana gets Globex's boards back, in full — she's never been a member of that
-workspace. Nothing in the request proves who's asking, and nothing in the query
-checks whether they're allowed to ask. That's the whole exercise in one `curl`.
-
-## Project layout
-
-```
-app/
-  api/                    # route handlers — all currently open, see VULN_MAP.md
-  page.tsx                # renders the board app for getCurrentUser()
-components/                # UI: sidebar, board, columns, cards, modal, theme/lang toggles
-lib/
-  current-user.ts          # <-- AUTH SEAM. Replace this.
-  prisma.ts                 # Prisma client singleton
-  i18n/                      # es/en dictionaries + context
-  theme.tsx                  # light/dark/system theme provider
-prisma/
-  schema.prisma              # User / Workspace / Membership / Board / Task
-  seed.ts                     # reseeds demo data
-```
-
-## Docs
-
-- [`EXERCISE.md`](./EXERCISE.md) — the staged assignment (AuthN → Multitenancy → AuthZ)
-- [`VULN_MAP.md`](./VULN_MAP.md) — every `// VULN(...)` marker, where it lives, and
-  what slide concept it maps to
+- Next.js (App Router, TypeScript), route handlers under `app/api/**`
+- Prisma ORM + SQLite (`prisma/dev.db`, gitignored)
+- `jose` (Edge-compatible JWT) + `bcryptjs` (password hashing)
+- `@dnd-kit` for drag-and-drop
+- Tailwind CSS, themed through CSS variables (light/dark/system)
+- A small hand-rolled i18n dictionary (`es` default, `en` toggle in the top bar)

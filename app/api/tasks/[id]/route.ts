@@ -1,23 +1,30 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/current-user";
+import { requireUser, requireTaskAccess } from "@/lib/auth/guard";
 
 const VALID_STATUSES = ["todo", "doing", "done"];
 
-// VULN(authn): route trusts getCurrentUser() unconditionally and never returns 401.
-// Students: reject unauthenticated requests with 401 before doing any work.
-//
-// VULN(multitenancy) / IDOR: updates a task by id with no check that the
-// task's board belongs to a workspace the caller is a member of. Any caller
-// who knows (or guesses/enumerates) a task id can edit it — classic IDOR.
-// Students: load the task's board -> workspace, verify membership, and
-// return 404/403 otherwise.
+/**
+ * PATCH /api/tasks/[id] — update a task.
+ *
+ * Fixed (was AuthN + IDOR):
+ *  - AuthN: 401 when unauthenticated.
+ *  - IDOR / multitenancy: resolves task -> board -> workspace and requires the
+ *    caller to be a member (404 otherwise). Knowing/guessing a task id is no
+ *    longer enough to edit it across workspace boundaries.
+ */
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  await getCurrentUser();
+  const auth = await requireUser();
+  if (!auth.ok) return auth.response;
+
   const { id: taskId } = await params;
+
+  const access = await requireTaskAccess(auth.value, taskId);
+  if (!access.ok) return access.response;
+
   const body = await request.json();
 
   const data: { title?: string; status?: string; assigneeId?: string | null } =
@@ -42,18 +49,25 @@ export async function PATCH(
   return NextResponse.json({ task });
 }
 
-// VULN(authn): route trusts getCurrentUser() unconditionally and never returns 401.
-// Students: reject unauthenticated requests with 401 before doing any work.
-//
-// VULN(multitenancy) / IDOR: deletes a task by id with no check that it
-// belongs to a workspace the caller is a member of. Students: verify
-// membership on the task's board's workspace before deleting.
+/**
+ * DELETE /api/tasks/[id] — delete a task.
+ *
+ * Fixed (was AuthN + IDOR):
+ *  - AuthN: 401 when unauthenticated.
+ *  - IDOR / multitenancy: membership on the task's workspace is verified before
+ *    the delete.
+ */
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  await getCurrentUser();
+  const auth = await requireUser();
+  if (!auth.ok) return auth.response;
+
   const { id: taskId } = await params;
+
+  const access = await requireTaskAccess(auth.value, taskId);
+  if (!access.ok) return access.response;
 
   await prisma.task.delete({ where: { id: taskId } });
 

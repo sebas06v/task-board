@@ -11,6 +11,18 @@ model User {
   id           String       @id @default(cuid())
   email        String       @unique
   name         String
+
+  // --- Authentication / authorization ---
+  // bcrypt hash of the user's password. Never store or return the plaintext.
+  passwordHash String
+  // Global role that gates platform-wide capabilities (e.g. the /admin user
+  // management console). "ADMIN" is a superuser; "MEMBER" is a normal user.
+  systemRole   String       @default("MEMBER") // "ADMIN" | "MEMBER"
+  // Bumped whenever every existing session for this user must be invalidated
+  // (password change, admin-forced logout, account disabled). JWTs carry the
+  // version they were minted with; a mismatch means the token is stale.
+  tokenVersion Int          @default(0)
+
   memberships  Membership[]
   tasks        Task[]       @relation("AssignedTasks")
 

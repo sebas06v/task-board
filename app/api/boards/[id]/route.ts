@@ -1,24 +1,31 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/current-user";
+import { requireUser, requireBoardAccess } from "@/lib/auth/guard";
 
-// VULN(authn): route trusts getCurrentUser() unconditionally and never returns 401.
-// Students: reject unauthenticated requests with 401 before doing any work.
-//
-// VULN(multitenancy): deletes a board by id with no check that it belongs to
-// a workspace the caller is a member of. Students: verify membership on the
-// board's workspace before deleting.
-//
-// VULN(authz): no role check — deleting a board should be owner-only, but
-// any member (or, combined with the bugs above, any caller at all) can do
-// it. Students: return 403 unless getCurrentUser() has role "owner" on this
-// board's workspace.
+/**
+ * DELETE /api/boards/[id] — delete a board. Owner-only.
+ *
+ * Fixed (was AuthN + multitenancy + AuthZ):
+ *  - AuthN: 401 when unauthenticated.
+ *  - Multitenancy: 404 unless the caller belongs to the board's workspace.
+ *  - AuthZ: 403 unless the caller's role on that workspace is "owner"
+ *    (platform admins are treated as owners).
+ */
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  await getCurrentUser();
+  const auth = await requireUser();
+  if (!auth.ok) return auth.response;
+
   const { id: boardId } = await params;
+
+  const access = await requireBoardAccess(auth.value, boardId);
+  if (!access.ok) return access.response;
+
+  if (access.value.role !== "owner") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   await prisma.board.delete({ where: { id: boardId } });
 

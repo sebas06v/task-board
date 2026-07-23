@@ -2,14 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useT } from "@/lib/i18n/context";
-import type { Board, Member, Status, Task, Workspace } from "@/lib/types";
+import type {
+  Board,
+  CurrentUser,
+  Member,
+  Status,
+  Task,
+  Workspace,
+} from "@/lib/types";
 import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { BoardView } from "./BoardView";
 
 const SIDEBAR_KEY = "task-board-sidebar-collapsed";
 
-export function AppShell({ userName }: { userName: string }) {
+export function AppShell({ user }: { user: CurrentUser }) {
   const t = useT();
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -218,7 +225,7 @@ export function AppShell({ userName }: { userName: string }) {
 
   return (
     <div className="flex h-screen flex-col">
-      <TopBar userName={userName} />
+      <TopBar user={user} />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar
           workspaces={workspaces}

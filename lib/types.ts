@@ -1,5 +1,14 @@
 export type Status = "todo" | "doing" | "done";
 
+export type SystemRole = "ADMIN" | "MEMBER";
+
+export type CurrentUser = {
+  id: string;
+  name: string;
+  email: string;
+  systemRole: SystemRole;
+};
+
 export type Workspace = {
   id: string;
   name: string;
